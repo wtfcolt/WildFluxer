@@ -31,7 +31,7 @@ class Config:
             bezgelor_world_host=world_host,
             fluxer_bot_token=required("FLUXER_BOT_TOKEN"),
             fluxer_channel_id=required("FLUXER_CHANNEL_ID"),
-            fluxer_api_base=os.getenv("FLUXER_API_BASE", "https://api.fluxer.app/v9").rstrip("/"),
+            fluxer_api_base=os.getenv("FLUXER_API_BASE", "https://chat.thereckless.net/api").rstrip("/"),
             fluxer_gateway_url=os.getenv(
                 "FLUXER_GATEWAY_URL",
                 "wss://gateway.fluxer.app/?v=1&encoding=json",
