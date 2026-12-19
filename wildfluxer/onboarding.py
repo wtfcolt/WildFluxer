@@ -15,12 +15,13 @@ COMMANDS = {"!register", "!password", "!status", "!online", "!play", "!help"}
 
 
 class Onboarding:
-    def __init__(self, fluxer, backend: AccountBackend, game_host: str, status_api: str, state_path: Path) -> None:
+    def __init__(self, fluxer, backend: AccountBackend, game_host: str, status_api: str, state_path: Path, *, command_channel_id: str | None = None) -> None:
         self.fluxer = fluxer
         self.backend = backend
         self.game_host = game_host
         self.status_api = status_api.rstrip("/")
         self.state_path = state_path
+        self.command_channel_id = command_channel_id
         self.pending: dict[str, tuple[str, str, float]] = {}
         with sqlite3.connect(state_path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS attempts (user_id TEXT, timestamp REAL)")
@@ -67,6 +68,11 @@ class Onboarding:
         if pending and pending[0] == channel_id and not data.get("guild_id") and command not in COMMANDS:
             await self.finish(user_id, channel_id, content, pending)
             return True
+        if self.command_channel_id and command in COMMANDS:
+            if channel_id != self.command_channel_id:
+                # Consume rejected commands so they cannot leak into Nexus chat.
+                return True
+            in_community = True
         if command not in COMMANDS or not (in_community or direct):
             return False
         if command in ("!register", "!password"):

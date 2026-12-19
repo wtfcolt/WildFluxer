@@ -44,6 +44,10 @@ Docker access.
 - `!password` opens a DM to confirm password recovery for that user's linked account.
 - `!status`, `!online`, `!play`, and `!help` provide server and connection information.
 
+Set `FLUXER_COMMAND_CHANNEL_ID` to restrict commands to one channel. Leave it
+empty to allow commands throughout the relay's community. Registration and
+password confirmations continue privately in DMs.
+
 Accounts use generated login aliases with an invalid email domain and random
 passwords sent in private DMs. Recovery is tied to the user's Fluxer identity.
 The ignored `onboarding.sqlite3` stores account associations and rate limits;

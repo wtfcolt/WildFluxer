@@ -38,6 +38,7 @@ async def async_main() -> None:
         fluxer.onboarding = Onboarding(
             fluxer, AccountBackend(config.bezgelor_container), config.bezgelor_public_host,
             config.bezgelor_status_api, Path(env_file).with_name("onboarding.sqlite3"),
+            command_channel_id=config.fluxer_command_channel_id,
         )
     nexus = Bot(config.bezgelor_host, world_host=config.bezgelor_world_host)
 

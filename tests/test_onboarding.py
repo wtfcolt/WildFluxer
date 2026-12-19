@@ -91,3 +91,19 @@ class OnboardingTest(unittest.IsolatedAsyncioTestCase):
             await self.dispatch(message("alice", "dm-alice", "confirm"))
         self.assertEqual(len(self.backend.requests), 3)
         self.assertIn("Too many", self.fluxer.messages[-1][1])
+
+    async def test_restricted_commands_and_private_confirmations(self):
+        self.onboarding.command_channel_id = "commands"
+        await self.dispatch(message("alice", "relay", "!register", guild="community"))
+        await self.dispatch(message("alice", "other", "!help", guild="community"))
+        await self.dispatch(message("alice", "dm-alice", "!help"))
+        self.assertEqual(self.fluxer.opened, [])
+        self.assertEqual(self.fluxer.messages, [])
+        self.assertEqual(self.relayed, [])
+
+        await self.dispatch(message("alice", "relay", "hello", guild="community"))
+        self.assertEqual(len(self.relayed), 1)
+        await self.dispatch(message("alice", "commands", "!register", guild="community"))
+        self.assertEqual(self.fluxer.opened, ["alice"])
+        await self.dispatch(message("alice", "dm-alice", "confirm"))
+        self.assertEqual(self.backend.requests[0][0], "create")

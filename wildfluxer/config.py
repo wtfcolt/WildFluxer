@@ -17,6 +17,7 @@ class Config:
     bezgelor_container: str = ""
     bezgelor_public_host: str = ""
     bezgelor_status_api: str = "http://127.0.0.1:4002"
+    fluxer_command_channel_id: str | None = None
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -39,4 +40,5 @@ class Config:
             bezgelor_container=os.getenv("BEZGELOR_CONTAINER", "").strip(),
             bezgelor_public_host=os.getenv("BEZGELOR_PUBLIC_HOST", "").strip(),
             bezgelor_status_api=os.getenv("BEZGELOR_STATUS_API", "http://127.0.0.1:4002").strip(),
+            fluxer_command_channel_id=os.getenv("FLUXER_COMMAND_CHANNEL_ID", "").strip() or None,
         )

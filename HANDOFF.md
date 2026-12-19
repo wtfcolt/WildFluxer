@@ -31,7 +31,7 @@
 
 ## Verification
 
-- WildFluxer relay and onboarding tests: 6 passed locally and on the deployment server.
+- WildFluxer relay and onboarding tests: 7 passed locally.
 - Bezgelor Bot Kit tests: 32 passed, 1 live-server test skipped because
   `BOTKIT_E2E_EMAIL` is not set.
 - Confirmed the configured Fluxer bot API routes and gateway WebSocket handshake.
@@ -53,7 +53,8 @@ and `journalctl --user-unit wildfluxer -f` on the server.
 Account onboarding is enabled through `BEZGELOR_CONTAINER`, with connection
 instructions configured by `BEZGELOR_PUBLIC_HOST`. The bot opens a private DM
 for `!register` and `!password`; confirmation is required before generating
-credentials. Account ownership and request limits are stored in the ignored
+credentials. Set `FLUXER_COMMAND_CHANNEL_ID` to restrict commands to one channel;
+leave it empty to allow them throughout the community. Account ownership and request limits are stored in the ignored
 `onboarding.sqlite3` database. Preserve that file when redeploying.
 
 ## Start the Relay
