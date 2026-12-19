@@ -340,10 +340,14 @@ class Bot:
                 self._publish(ev.EnteredWorld(self.world.world_id or 0, me.guid, me.position))
 
     async def _keep_alive(self) -> None:
-        """ClientPregameKeepAlive every minute while at character select, as the client does."""
+        """ClientPregameKeepAlive every minute for the whole connection.
+
+        The server closes connections it hears nothing from for 180 s, including in the world.
+        It accepts this message in any state and only resets its idle timer.
+        """
         while True:
             await asyncio.sleep(60)
-            if not self.in_world and self._conn is not None:
+            if self._conn is not None:
                 await self._conn.send(cm.pregame_keep_alive())
 
     # -- moving -------------------------------------------------------------------------------------------------

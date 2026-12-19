@@ -31,7 +31,7 @@
 
 ## Verification
 
-- WildFluxer relay and onboarding tests: 7 passed locally.
+- WildFluxer relay and onboarding tests: 8 passed locally and on the deployment server.
 - Bezgelor Bot Kit tests: 32 passed, 1 live-server test skipped because
   `BOTKIT_E2E_EMAIL` is not set.
 - Confirmed the configured Fluxer bot API routes and gateway WebSocket handshake.
