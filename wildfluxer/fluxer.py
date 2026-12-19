@@ -15,6 +15,8 @@ class FluxerAdapter:
         self.channel_id = channel_id
         self.api_base = api_base.rstrip("/")
         self.gateway_url = gateway_url
+        self.onboarding = None
+        self.guild_id: str | None = None
 
     @property
     def headers(self) -> dict[str, str]:
@@ -24,12 +26,29 @@ class FluxerAdapter:
         }
 
     async def send_message(self, content: str) -> None:
-        url = f"{self.api_base}/channels/{self.channel_id}/messages"
+        await self.send_to(self.channel_id, content)
+
+    async def send_to(self, channel_id: str, content: str) -> None:
+        url = f"{self.api_base}/channels/{channel_id}/messages"
         async with aiohttp.ClientSession(headers=self.headers) as session:
-            async with session.post(url, json={"content": content[:2000]}) as response:
+            async with session.post(url, json={"content": content[:2000], "allowed_mentions": {"parse": []}}) as response:
                 if response.status >= 400:
-                    body = await response.text()
-                    raise RuntimeError(f"Fluxer send failed ({response.status}): {body}")
+                    raise RuntimeError(f"Fluxer send failed ({response.status})")
+
+    async def open_dm(self, user_id: str) -> str:
+        async with aiohttp.ClientSession(headers=self.headers) as session:
+            async with session.post(f"{self.api_base}/users/@me/channels", json={"recipient_id": user_id}) as response:
+                if response.status >= 400:
+                    raise RuntimeError(f"Fluxer DM failed ({response.status})")
+                channel = await response.json()
+                return str(channel["id"])
+
+    async def find_guild(self) -> None:
+        async with aiohttp.ClientSession(headers=self.headers) as session:
+            async with session.get(f"{self.api_base}/channels/{self.channel_id}") as response:
+                response.raise_for_status()
+                channel = await response.json()
+                self.guild_id = str(channel.get("guild_id") or "") or None
 
     async def consume(
         self,
@@ -42,12 +61,14 @@ class FluxerAdapter:
                 raise
             except Exception as exc:
                 print(f"Fluxer gateway disconnected: {exc}", flush=True)
-                await asyncio.sleep(5)
+            await asyncio.sleep(5)
 
     async def _consume_once(
         self,
         handler: Callable[[str, str, str], Awaitable[None]],
     ) -> None:
+        if self.onboarding is not None:
+            await self.find_guild()
         async with aiohttp.ClientSession() as session:
             async with session.ws_connect(self.gateway_url) as websocket:
                 while True:
@@ -81,6 +102,7 @@ class FluxerAdapter:
                         if event_type == "READY":
                             user = data.get("user") or {}
                             self.bot_user_id = str(user.get("id") or "")
+                            print("Fluxer gateway ready.", flush=True)
                         elif event_type in ("MESSAGE_CREATE", "message_create"):
                             await self._handle_message(data, handler)
                     elif op == 11:
@@ -98,13 +120,20 @@ class FluxerAdapter:
         data: dict[str, object],
         handler: Callable[[str, str, str], Awaitable[None]],
     ) -> None:
-        if str(data.get("channel_id") or "") != self.channel_id:
-            return
         author = data.get("author") or {}
         if not isinstance(author, dict):
             return
         author_id = str(author.get("id") or "")
-        if author_id == self.bot_user_id:
+        if author_id == self.bot_user_id or author.get("bot"):
+            return
+        channel_id = str(data.get("channel_id") or "")
+        if self.onboarding is not None:
+            in_community = channel_id == self.channel_id or (
+                self.guild_id is not None and str(data.get("guild_id") or "") == self.guild_id
+            )
+            if await self.onboarding.handle(data, in_community=in_community):
+                return
+        if channel_id != self.channel_id:
             return
         name = str(author.get("global_name") or author.get("username") or "Unknown")
         content = str(data.get("content") or "")

@@ -14,6 +14,9 @@ class Config:
     fluxer_channel_id: str
     fluxer_api_base: str
     fluxer_gateway_url: str
+    bezgelor_container: str = ""
+    bezgelor_public_host: str = ""
+    bezgelor_status_api: str = "http://127.0.0.1:4002"
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -31,9 +34,9 @@ class Config:
             bezgelor_world_host=world_host,
             fluxer_bot_token=required("FLUXER_BOT_TOKEN"),
             fluxer_channel_id=required("FLUXER_CHANNEL_ID"),
-            fluxer_api_base=os.getenv("FLUXER_API_BASE", "https://chat.thereckless.net/api").rstrip("/"),
-            fluxer_gateway_url=os.getenv(
-                "FLUXER_GATEWAY_URL",
-                "wss://gateway.fluxer.app/?v=1&encoding=json",
-            ),
+            fluxer_api_base=required("FLUXER_API_BASE").rstrip("/"),
+            fluxer_gateway_url=required("FLUXER_GATEWAY_URL"),
+            bezgelor_container=os.getenv("BEZGELOR_CONTAINER", "").strip(),
+            bezgelor_public_host=os.getenv("BEZGELOR_PUBLIC_HOST", "").strip(),
+            bezgelor_status_api=os.getenv("BEZGELOR_STATUS_API", "http://127.0.0.1:4002").strip(),
         )

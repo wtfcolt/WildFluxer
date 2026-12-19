@@ -8,17 +8,22 @@ WildFluxer is a relay character that:
 - posts Nexus lines to a Fluxer channel;
 - posts Fluxer lines into the Nexus chat channel.
 
-The relay uses `bezgelor_botkit`, so it does not access Bezgelor's database or
-world internals. A Fluxer bot token and a dedicated Nexus account are required.
+WildFluxer includes its own copy of the MIT-licensed Bezgelor Bot Kit client,
+with custom chat support. It runs as a standalone client over the normal
+WildStar protocol and requires no Bezgelor source checkout or server changes.
+A Fluxer bot token and a dedicated Nexus account are required.
+
+The bundled client in `wildfluxer/_botkit` comes from Bezgelor commit
+`a1e28927f7a3e8dd1900291e2a338e129a97cd7e` (upstream base `168e61630` plus
+local Nexus chat support). Its original MIT license is included in that directory.
 
 ## Development
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install -e ../bezgelor/tools/botkit
 python3 -m pip install -e ".[dev]"
-cp .env.example .env
+cp -n .env.example .env
 pytest
 ```
 
@@ -26,3 +31,20 @@ pytest
 
 Copy `.env.example` and set the Nexus and Fluxer credentials. Nexus credentials
 belong to a dedicated relay character account, not a player's account.
+
+## Account onboarding
+
+Set `BEZGELOR_CONTAINER` to the name of the running Bezgelor Docker container,
+`BEZGELOR_PUBLIC_HOST` to the game address players use, and `BEZGELOR_STATUS_API`
+to the existing status API URL. Account onboarding uses the running Bezgelor
+release's account functions through Docker RPC. The bot's service account needs
+Docker access.
+
+- `!register` opens a DM, where the user can confirm creation of a game account.
+- `!password` opens a DM to confirm password recovery for that user's linked account.
+- `!status`, `!online`, `!play`, and `!help` provide server and connection information.
+
+Accounts use generated login aliases with an invalid email domain and random
+passwords sent in private DMs. Recovery is tied to the user's Fluxer identity.
+The ignored `onboarding.sqlite3` stores account associations and rate limits;
+back it up with the deployment's data. It contains no game passwords.

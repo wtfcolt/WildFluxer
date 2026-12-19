@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
-from bezgelor_botkit import events as ev
+from ._botkit import events as ev
 
 
 class NexusBot(Protocol):
@@ -65,6 +65,10 @@ class Relay:
         )
 
     async def watch_nexus(self) -> None:
+        joined = getattr(self.nexus.world, "chat_channels", {}).get(self.NEXUS_CHANNEL)
+        if joined is not None:
+            self.nexus_chat_id = joined.chat_id
+            print(f"Joined Nexus channel: {joined.name}.", flush=True)
         async for event in self.nexus.events():
             if isinstance(event, ev.ChatJoined) and event.channel == self.NEXUS_CHANNEL:
                 self.nexus_chat_id = event.chat_id
@@ -96,13 +100,13 @@ class Relay:
         )
         self._tasks.update((watcher, consumer))
         try:
-            done, pending = await asyncio.wait(
+            done, _ = await asyncio.wait(
                 self._tasks,
                 return_when=asyncio.FIRST_COMPLETED,
             )
             for task in done:
                 await task
-            for task in pending:
-                task.cancel()
         finally:
+            for task in self._tasks:
+                task.cancel()
             await asyncio.gather(*self._tasks, return_exceptions=True)

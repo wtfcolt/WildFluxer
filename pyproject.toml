@@ -20,4 +20,7 @@ dev = [
 wildfluxer = "wildfluxer.main:main"
 
 [tool.setuptools]
-packages = ["wildfluxer"]
+packages = ["wildfluxer", "wildfluxer._botkit"]
+
+[tool.setuptools.package-data]
+"wildfluxer._botkit" = ["LICENSE"]

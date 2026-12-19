@@ -2,16 +2,17 @@
 
 ## State
 
-- WildFluxer repository: committed and pushed to `main`.
-- Bezgelor Bot Kit changes: implemented and locally committed; not pushed to
-  `jrimmer/bezgelor` because the checkout does not identify a user-owned fork.
-- The supplied bot and Nexus credentials are stored only in
-  `/home/wtfcolt/Documents/WildFluxer/.env`.
+- WildFluxer now bundles its own MIT-licensed copy of the Bot Kit client in
+  `wildfluxer/_botkit`, including Nexus chat support.
+- WildFluxer runs without a separate Bezgelor checkout or server source changes.
+- The earlier local Bezgelor Bot Kit commit `a1e28927f` was removed from the
+  Bezgelor branch after bundling the client.
+- The supplied bot and Nexus credentials are stored in the ignored `.env`.
 - `.env` is ignored and must not be committed.
 
 ## Implemented
 
-### Bezgelor Bot Kit
+### Bundled Bot Kit client
 
 - Decodes `ServerChatJoin`.
 - Provides `ev.ChatJoined`.
@@ -30,19 +31,37 @@
 
 ## Verification
 
-- WildFluxer relay tests: 2 passed.
-- Bezgelor Bot Kit tests: 33 passed, 1 live-server test skipped because
+- WildFluxer relay and onboarding tests: 6 passed locally and on the deployment server.
+- Bezgelor Bot Kit tests: 32 passed, 1 live-server test skipped because
   `BOTKIT_E2E_EMAIL` is not set.
-- Confirmed the Fluxer bot API routes under `https://chat.thereckless.net/api`
-  and the gateway WebSocket handshake.
+- Confirmed the configured Fluxer bot API routes and gateway WebSocket handshake.
+- On the deployment server, Nexus login and realm entry succeeded as `WildFluxer` (Exile
+  human warrior, veteran start), and Nexus channel 33 was joined.
+- The Fluxer bot and channel API returned HTTP 200, and the gateway sent READY.
+- Account creation and password recovery were verified against the live game
+  login using disposable accounts, which were closed afterward.
+
+## Deployment
+
+WildFluxer is installed in `~/wildfluxer`, using its own virtual environment
+and `.env` with mode `600`. Set the target hosts in `.env`.
+
+The user systemd service is enabled and starts automatically. Manage it with
+`systemctl --user status wildfluxer`, `systemctl --user restart wildfluxer`,
+and `journalctl --user-unit wildfluxer -f` on the server.
+
+Account onboarding is enabled through `BEZGELOR_CONTAINER`, with connection
+instructions configured by `BEZGELOR_PUBLIC_HOST`. The bot opens a private DM
+for `!register` and `!password`; confirmation is required before generating
+credentials. Account ownership and request limits are stored in the ignored
+`onboarding.sqlite3` database. Preserve that file when redeploying.
 
 ## Start the Relay
 
 ```bash
-cd /home/wtfcolt/Documents/WildFluxer
+cd /path/to/wildfluxer
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install -e "../bezgelor/tools/botkit"
 python3 -m pip install -e ".[dev]"
 wildfluxer
 ```
@@ -50,13 +69,10 @@ wildfluxer
 ## Remaining Work
 
 1. Rotate the Fluxer bot token because it was shared in chat.
-2. Confirm the dedicated Nexus account can log in and enter the realm.
-3. Confirm Nexus channel 33 join packets are received.
-4. Add production reconnect supervision and structured logging.
-5. Add message splitting, formatting, and outbound rate limiting.
-6. Test real bidirectional chat end to end.
-7. Push the Bezgelor Bot Kit commit to a fork or issue a PR to `jrimmer/bezgelor`.
-8. Decide whether Nexus messages should use the custom Nexus channel or Trade.
+2. Improve gateway reconnect handling and structured logging.
+3. Add message splitting, formatting, and outbound rate limiting.
+4. Test real bidirectional chat end to end.
+5. Decide whether Nexus messages should use the custom Nexus channel or Trade.
 
 ## Key Files
 
@@ -65,5 +81,5 @@ wildfluxer
 - `WildFluxer/wildfluxer/main.py`: Nexus login and relay startup.
 - `WildFluxer/wildfluxer/config.py`: environment configuration.
 - `WildFluxer/.env`: ignored runtime credentials.
-- `bezgelor/tools/botkit/bezgelor_botkit/server_messages.py`: Nexus join decoder.
-- `bezgelor/tools/botkit/bezgelor_botkit/events.py`: Nexus join event.
+- `wildfluxer/_botkit/server_messages.py`: Nexus join decoder.
+- `wildfluxer/_botkit/events.py`: Nexus join event.

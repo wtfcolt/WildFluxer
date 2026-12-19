@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+from pathlib import Path
 
-from bezgelor_botkit import Bot
+from ._botkit import Bot
 
 from .config import Config
+from .accounts import AccountBackend
 from .fluxer import FluxerAdapter
+from .onboarding import Onboarding
 from .relay import Relay
 
 
@@ -31,6 +34,11 @@ async def async_main() -> None:
         api_base=config.fluxer_api_base,
         gateway_url=config.fluxer_gateway_url,
     )
+    if config.bezgelor_container:
+        fluxer.onboarding = Onboarding(
+            fluxer, AccountBackend(config.bezgelor_container), config.bezgelor_public_host,
+            config.bezgelor_status_api, Path(env_file).with_name("onboarding.sqlite3"),
+        )
     nexus = Bot(config.bezgelor_host, world_host=config.bezgelor_world_host)
 
     async with nexus:
@@ -40,6 +48,7 @@ async def async_main() -> None:
             raise RuntimeError("The relay account has no characters")
 
         me = await nexus.enter_world(listed.characters[0])
+        print(f"Entered Nexus realm as {me.name}.", flush=True)
         relay = Relay(nexus, fluxer, relay_character_name=me.name)
         await relay.run()
 

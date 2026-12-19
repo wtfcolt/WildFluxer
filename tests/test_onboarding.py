@@ -1,0 +1,93 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from wildfluxer.fluxer import FluxerAdapter
+from wildfluxer.onboarding import Onboarding
+
+
+class FakeFluxer(FluxerAdapter):
+    def __init__(self):
+        super().__init__("token", "relay", "https://example.com/api", "wss://example.com/gateway")
+        self.guild_id = "community"
+        self.messages = []
+        self.opened = []
+
+    async def send_to(self, channel_id, content):
+        self.messages.append((channel_id, content))
+
+    async def open_dm(self, user_id):
+        self.opened.append(user_id)
+        return "dm-" + user_id
+
+
+class FakeBackend:
+    def __init__(self):
+        self.requests = []
+        self.accounts = {}
+
+    async def request(self, action, email, password):
+        self.requests.append((action, email, password))
+        if action == "create" and email in self.accounts:
+            return "exists"
+        self.accounts[email] = password
+        return "created" if action == "create" else "reset"
+
+
+def message(user, channel, text, *, guild=None):
+    return {"author": {"id": user}, "channel_id": channel, "content": text,
+            "guild_id": guild, "channel_type": 0 if guild else 1}
+
+
+class OnboardingTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / "state.sqlite3"
+        self.fluxer = FakeFluxer()
+        self.backend = FakeBackend()
+        self.onboarding = Onboarding(self.fluxer, self.backend, "game.example.com", "http://localhost", self.path)
+        self.fluxer.onboarding = self.onboarding
+        self.relayed = []
+
+    async def dispatch(self, data):
+        async def relay(*args):
+            self.relayed.append(args)
+        await self.fluxer._handle_message(data, relay)
+
+    async def test_registration_private_and_bound_to_requester(self):
+        await self.dispatch(message("alice", "relay", "!register", guild="community"))
+        await self.dispatch(message("bob", "dm-alice", "confirm"))
+        await self.dispatch(message("alice", "relay", "confirm", guild="community"))
+        self.assertEqual(self.backend.requests, [])
+        await self.dispatch(message("alice", "dm-alice", "confirm"))
+        action, email, password = self.backend.requests[0]
+        self.assertEqual(action, "create")
+        self.assertTrue(email.endswith("@wildfluxer.invalid"))
+        self.assertEqual(len(password), 16)
+        self.assertEqual(self.fluxer.messages[-1][0], "dm-alice")
+        self.assertIn(password, self.fluxer.messages[-1][1])
+        self.assertNotIn(password, self.path.read_bytes().decode(errors="replace"))
+        self.assertEqual(len(self.relayed), 1)  # ordinary public confirm only
+
+    async def test_recovery_uses_persisted_owner_and_unique_password(self):
+        await self.dispatch(message("alice", "relay", "!register", guild="community"))
+        await self.dispatch(message("alice", "dm-alice", "confirm"))
+        _, email, first_password = self.backend.requests[0]
+        self.fluxer.onboarding = Onboarding(self.fluxer, self.backend, "game.example.com", "http://localhost", self.path)
+        await self.dispatch(message("bob", "relay", "!password", guild="community"))
+        self.assertEqual(len(self.backend.requests), 1)
+        await self.dispatch(message("alice", "relay", "!password", guild="community"))
+        await self.dispatch(message("alice", "dm-alice", "confirm"))
+        action, reset_email, new_password = self.backend.requests[-1]
+        self.assertEqual((action, reset_email), ("reset", email))
+        self.assertNotEqual(first_password, new_password)
+
+    async def test_limits_persist_and_other_communities_cannot_register(self):
+        await self.dispatch(message("alice", "other", "!register", guild="another"))
+        self.assertEqual(self.fluxer.opened, [])
+        for _ in range(4):
+            await self.dispatch(message("alice", "relay", "!register", guild="community"))
+            await self.dispatch(message("alice", "dm-alice", "confirm"))
+        self.assertEqual(len(self.backend.requests), 3)
+        self.assertIn("Too many", self.fluxer.messages[-1][1])
