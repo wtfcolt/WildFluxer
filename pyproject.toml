@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wildfluxer"
+version = "0.1.0"
+description = "Fluxer to Bezgelor Nexus chat relay"
+requires-python = ">=3.11"
+dependencies = [
+    "aiohttp>=3.10,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<9",
+]
+
+[project.scripts]
+wildfluxer = "wildfluxer.main:main"
+
+[tool.setuptools]
+packages = ["wildfluxer"]

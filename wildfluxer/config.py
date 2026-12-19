@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Config:
+    bezgelor_host: str
+    bezgelor_email: str
+    bezgelor_password: str
+    bezgelor_world_host: str | None
+    fluxer_bot_token: str
+    fluxer_channel_id: str
+    fluxer_api_base: str
+    fluxer_gateway_url: str
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        def required(name: str) -> str:
+            value = os.getenv(name, "").strip()
+            if not value:
+                raise RuntimeError(f"{name} is required")
+            return value
+
+        world_host = os.getenv("BEZGELOR_WORLD_HOST", "").strip() or None
+        return cls(
+            bezgelor_host=os.getenv("BEZGELOR_HOST", "127.0.0.1").strip(),
+            bezgelor_email=required("BEZGELOR_EMAIL"),
+            bezgelor_password=required("BEZGELOR_PASSWORD"),
+            bezgelor_world_host=world_host,
+            fluxer_bot_token=required("FLUXER_BOT_TOKEN"),
+            fluxer_channel_id=required("FLUXER_CHANNEL_ID"),
+            fluxer_api_base=os.getenv("FLUXER_API_BASE", "https://api.fluxer.app/v9").rstrip("/"),
+            fluxer_gateway_url=os.getenv(
+                "FLUXER_GATEWAY_URL",
+                "wss://gateway.fluxer.app/?v=1&encoding=json",
+            ),
+        )
