@@ -27,6 +27,14 @@
 - Self-hosted Fluxer API and gateway configuration.
 - Environment loader for `.env`.
 - Loop prevention for relay-originated and `[Fluxer]` messages.
+- Optional guild chat relay (game channel 15) to `FLUXER_GUILD_CHANNEL_ID`. The
+  bundled client decodes `ServerGuildInit` and `ServerGuildJoin` into
+  `World.guilds` and `ev.GuildJoined`. The guild id is the chat id, since
+  Bezgelor sends no `ServerChatJoin` for guild channels.
+- Optional guild invites (`BEZGELOR_INVITE_GUILD`, `wildfluxer/recruiter.py`):
+  /who sweeps in level bands every two minutes, then in-game invites by name.
+  Results are kept in the ignored `guild_invites.sqlite3`. Bezgelor guilds and
+  circles accept members of both factions.
 - Unit tests for both relay directions.
 
 ## Verification

@@ -614,6 +614,28 @@ class Bot:
         """Say something in chat, using a channel chat id for Nexus/Trade/custom channels."""
         await self.send(cm.chat(text, channel, chat_id))
 
+    async def who(self, level_min: int = 1, level_max: int = 100, timeout: float = 10.0) -> sm.ServerWhoResponse:
+        """/who: online players with level_min <= level < level_max (at most 50 per answer)."""
+        event = await self._request(
+            cm.who_levels(level_min, level_max), self._message(sm.ServerWhoResponse), timeout, "no ServerWhoResponse"
+        )
+        return event.decoded  # type: ignore[attr-defined,no-any-return]
+
+    async def guild_invite(self, guild_id: int, name: str, timeout: float = 5.0) -> int | None:
+        """Invite an online player to a guild; the ServerGuildResult code, or None if none came."""
+        wanted = name.casefold()
+
+        def answer(e: ev.Event) -> bool:
+            return isinstance(e, ev.GuildResult) and e.guild_id == guild_id and e.target_name.casefold() in (wanted, "")
+
+        try:
+            event = await self._request(
+                cm.guild_operation(guild_id, cm.GuildOperation.MEMBER_INVITE, name), answer, timeout, "no guild result"
+            )
+        except BotError:
+            return None
+        return event.result  # type: ignore[attr-defined,no-any-return]
+
     # -- closing ---------------------------------------------------------------------------------------------------------
 
     async def _disconnect(self) -> None:

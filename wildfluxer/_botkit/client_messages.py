@@ -76,6 +76,13 @@ class ChatChannel:
     ACCOUNT_WHISPER = 34
 
 
+class GuildOperation:
+    """ClientGuildOperation numbers (`BezgelorProtocol.Packets.World.ClientGuild`)."""
+
+    MEMBER_INVITE = 8
+    ROSTER_REQUEST = 11
+
+
 def hello_auth(
     email: str,
     game_token: bytes,
@@ -239,6 +246,23 @@ def chat(text: str, channel: int = ChatChannel.SAY, chat_id: int = 0, message_id
     """ClientChat: channel 14 bits, chat id u64, text, format count 5 bits (none), message id u16."""
     w = BitWriter().bits(channel, 14).u64(chat_id).wstring(text).bits(0, 5).u16(message_id)
     return op.ClientChat, w.to_bytes()
+
+
+def who_levels(level_min: int, level_max: int) -> Message:
+    """ClientWhoRequest for online players with level_min <= level < level_max.
+
+    One Level parameter (type 0: min u32, max u32) in one group (no group counts).
+    """
+    w = BitWriter().u32(1).bits(0, 4).u32(level_min).u32(level_max).u32(0)
+    return op.ClientWhoRequest, w.to_bytes()
+
+
+def guild_operation(
+    guild_id: int, operation: int, text: str = "", rank: int = 0, data: int = 0, realm_id: int = 0
+) -> Message:
+    """ClientGuildOperation: guild identity (realm 14, id u64), rank u32, data u64, text, operation 6."""
+    w = BitWriter().bits(realm_id, 14).u64(guild_id).u32(rank).u64(data).wstring(text).bits(operation, 6)
+    return op.ClientGuildOperation, w.to_bytes()
 
 
 def resurrect_accept(unit_id: int, rez_type: int = 1) -> Message:

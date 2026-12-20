@@ -29,6 +29,9 @@ __all__ = [
     "QuestChanged",
     "ChatReceived",
     "ChatJoined",
+    "GuildJoined",
+    "GuildLeft",
+    "GuildResult",
     "DialogOpened",
     "LootDropped",
     "LootTaken",
@@ -219,6 +222,34 @@ class ChatJoined(Event):
 
     def __str__(self) -> str:
         return f"joined chat {self.name} [{self.channel}/{self.chat_id}]"
+
+
+@dataclass
+class GuildJoined(Event):
+    guild_id: int
+    name: str
+    guild_type: int
+
+    def __str__(self) -> str:
+        return f"in guild {self.name} [type {self.guild_type}/{self.guild_id}]"
+
+
+@dataclass
+class GuildLeft(Event):
+    guild_id: int
+
+    def __str__(self) -> str:
+        return f"left guild {self.guild_id}"
+
+
+@dataclass
+class GuildResult(Event):
+    guild_id: int
+    target_name: str
+    result: int
+
+    def __str__(self) -> str:
+        return f"guild {self.guild_id} result {self.result} ({self.target_name or '-'})"
 
 
 @dataclass

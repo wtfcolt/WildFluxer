@@ -3,3 +3,4 @@ __pycache__/
 *.py[cod]
 .env
 onboarding.sqlite3*
+guild_invites.sqlite3*

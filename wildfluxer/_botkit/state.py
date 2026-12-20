@@ -163,6 +163,8 @@ class World:
     dialog_unit: int | None = None
     resurrection: sm.ServerResurrectionShow | None = None
     chat_channels: dict[int, sm.ServerChatJoin] = field(default_factory=dict)
+    guilds: dict[int, sm.GuildInfo] = field(default_factory=dict)
+    """Guilds, circles and other guild types the player belongs to, by guild id (the chat id)."""
 
     @property
     def me(self) -> Unit | None:
@@ -347,6 +349,11 @@ class World:
         self.chat_channels[m.channel] = m
         return [ev.ChatJoined(m.channel, m.chat_id, m.name)]
 
+    def _guilds(self, guilds: list[sm.GuildInfo]) -> list[ev.Event]:
+        for guild in guilds:
+            self.guilds[guild.guild_id] = guild
+        return [ev.GuildJoined(g.guild_id, g.name, g.guild_type) for g in guilds]
+
 
 _HANDLERS: dict[type, Callable[[World, Any], list[ev.Event]]] = {
     sm.ServerChangeWorld: World._change_world,
@@ -375,6 +382,10 @@ _HANDLERS: dict[type, Callable[[World, Any], list[ev.Event]]] = {
     sm.ServerCombatLog: lambda w, m: [ev.CombatLogged(m)],
     sm.ServerChat: lambda w, m: [ev.ChatReceived(m)],
     sm.ServerChatJoin: lambda w, m: w._chat_join(m),
+    sm.ServerGuildInit: lambda w, m: w._guilds(m.guilds),
+    sm.ServerGuildJoin: lambda w, m: w._guilds([m.guild]),
+    sm.ServerGuildRemove: lambda w, m: [ev.GuildLeft(m.guild_id)] if w.guilds.pop(m.guild_id, None) else [],
+    sm.ServerGuildResult: lambda w, m: [ev.GuildResult(m.guild_id, m.target_name, m.result)],
     sm.ServerExperienceGained: lambda w, m: [ev.ExperienceGained(m)],
     sm.ServerSpellConfirmCast: lambda w, m: [ev.CastConfirmed(m.client_cast_id, m.server_cast_id)],
     sm.ServerSpellCastResult: lambda w, m: [ev.CastRefused(m.client_cast_id, m.spell4_id, m.result)],

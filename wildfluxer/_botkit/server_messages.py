@@ -54,6 +54,13 @@ __all__ = ["decode", "DECODERS", "READERS", "PARTIAL"] + [
     "ServerCombatLog",
     "ServerChat",
     "ServerChatJoin",
+    "GuildInfo",
+    "ServerGuildInit",
+    "ServerGuildJoin",
+    "ServerGuildRemove",
+    "ServerGuildResult",
+    "WhoPlayer",
+    "ServerWhoResponse",
     "ServerSpellCastResult",
     "ServerSpellStart",
     "ServerSpellConfirmCast",
@@ -930,6 +937,129 @@ def _chat_join(r: BitReader) -> ServerChatJoin:
     flags = r.u32()
     order = r.u32()
     return ServerChatJoin(channel, chat_id, name, member_count, flags, order)
+
+
+# -- guilds -----------------------------------------------------------------------------------------------
+
+
+@dataclass
+class GuildInfo:
+    """A guild, circle, war party, arena team or community the player belongs to.
+
+    Its id is also the chat id of its chat channels (Guild 15, Society 17, ...).
+    Types: 1 guild, 2 circle, 3 war party, 4-6 arena teams, 7 community.
+    """
+
+    guild_id: int
+    name: str
+    guild_type: int
+
+
+@dataclass
+class ServerGuildInit:
+    guilds: list[GuildInfo]
+
+
+@dataclass
+class ServerGuildJoin:
+    guild: GuildInfo
+
+
+def _read_guild_data(r: BitReader) -> GuildInfo:
+    """One guild's data (`BezgelorProtocol.Packets.World.Guild.guild_data/2`)."""
+    guild_id = r.u64()
+    name = r.wstring()
+    r.skip(32)  # flags
+    guild_type = r.bits(4)
+    for _ in range(10):  # ranks: name, permissions, bank permissions, money limit, repair limit
+        r.wstring()
+        r.skip(32 + 64 + 64 + 64)
+    r.skip(3 * 4 * 14)  # standard: background, foreground, scan lines
+    r.skip(32 * 4 + 64 + 32 * 2)  # member/online counts, influence, bonus, money, war coins, bank tabs
+    for _ in range(10):  # bank tab names
+        r.wstring()
+    r.skip(128)  # unlocked perks
+    r.skip(r.u32() * (14 + 32))  # active perks
+    r.wstring()  # motd
+    r.wstring()  # info
+    r.skip(3 + 32 * 6 + 32)  # queue state, pvp stats, created days ago
+    return GuildInfo(guild_id, name, guild_type)
+
+
+@_decoder(op.ServerGuildInit)
+def _guild_init(r: BitReader) -> ServerGuildInit:
+    count = r.u32()
+    r.skip(32)  # nameplate index
+    return ServerGuildInit([_read_guild_data(r) for _ in range(count)])
+
+
+@_decoder(op.ServerGuildJoin)
+def _guild_join(r: BitReader) -> ServerGuildJoin:
+    return ServerGuildJoin(_read_guild_data(r))
+
+
+@dataclass
+class ServerGuildRemove:
+    """The player left, or was removed from, a guild."""
+
+    guild_id: int
+
+
+@dataclass
+class ServerGuildResult:
+    """The outcome of a guild request (`BezgelorWorld.Guild.Result` codes), or an announcement."""
+
+    guild_id: int
+    reference_id: int
+    target_name: str
+    result: int
+
+
+@_decoder(op.ServerGuildRemove)
+def _guild_remove(r: BitReader) -> ServerGuildRemove:
+    r.skip(14)  # realm
+    return ServerGuildRemove(r.u64())
+
+
+@_decoder(op.ServerGuildResult)
+def _guild_result(r: BitReader) -> ServerGuildResult:
+    r.skip(14)  # realm
+    guild_id = r.u64()
+    reference_id = r.u32()
+    target_name = r.wstring()
+    return ServerGuildResult(guild_id, reference_id, target_name, r.bits(8))
+
+
+# -- who --------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class WhoPlayer:
+    name: str
+    realm: str
+    level: int
+    race: int
+    class_id: int
+    sex: int
+    faction: int
+    path: int
+    zone: int
+
+
+@dataclass
+class ServerWhoResponse:
+    players: list[WhoPlayer]
+    result: int
+    """0 ok, 1 partial (more matched than were sent), 2 asked too often."""
+
+
+@_decoder(op.ServerWhoResponse)
+def _who_response(r: BitReader) -> ServerWhoResponse:
+    players = [
+        WhoPlayer(r.wstring(), r.wstring(), r.u32(), r.bits(5), r.bits(5), r.bits(2), r.bits(14), r.bits(3), r.bits(15))
+        for _ in range(r.u32())
+    ]
+    return ServerWhoResponse(players, r.bits(2))
 
 
 def _skip_chat_format(r: BitReader) -> None:

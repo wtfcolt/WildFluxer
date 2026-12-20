@@ -6,7 +6,8 @@ WildFluxer is a relay character that:
 
 - watches the Bezgelor Nexus chat channel over the real WildStar protocol;
 - posts Nexus lines to a Fluxer channel;
-- posts Fluxer lines into the Nexus chat channel.
+- posts Fluxer lines into the Nexus chat channel;
+- optionally relays its in-game guild's chat to a second Fluxer channel.
 
 WildFluxer includes its own copy of the MIT-licensed Bezgelor Bot Kit client,
 with custom chat support. It runs as a standalone client over the normal
@@ -31,6 +32,26 @@ pytest
 
 Copy `.env.example` and set the Nexus and Fluxer credentials. Nexus credentials
 belong to a dedicated relay character account, not a player's account.
+Set `BEZGELOR_CHARACTER` to choose the relay character by name; leave it empty
+to use the account's first character.
+
+## Guild chat
+
+Set `FLUXER_GUILD_CHANNEL_ID` to relay guild chat to a second Fluxer channel;
+leave it empty to turn guild relaying off. The relay character must be a member
+of the guild, in a rank with the guild chat permission. WildFluxer learns the guild from the
+roster the server sends at login (or when the character joins a guild), so no
+guild id needs to be configured.
+
+## Guild invites
+
+Set `BEZGELOR_INVITE_GUILD` to the relay character's guild name to invite players
+to it. Every two minutes the relay lists online players with /who and sends a
+normal in-game guild invite to each player who is in no guild. Players accept or
+decline it in game, and a player who received an invite is not invited again.
+Players already in a guild are checked again after a day. The relay
+character's rank needs invite permission. Leave the setting empty to turn
+invites off. The ignored `guild_invites.sqlite3` stores who was invited.
 
 ## Account onboarding
 

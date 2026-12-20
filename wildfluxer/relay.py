@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from ._botkit import events as ev
@@ -24,66 +25,138 @@ class NexusBot(Protocol):
 
 
 class FluxerAdapter(Protocol):
-    async def send_message(self, content: str) -> None: ...
+    channel_id: str
+
+    async def send_to(self, channel_id: str, content: str) -> None: ...
 
     async def consume(
         self,
-        handler: Callable[[str, str, str], Awaitable[None]],
+        handler: Callable[[str, str, str, str], Awaitable[None]],
     ) -> None: ...
+
+
+@dataclass
+class Link:
+    """One Fluxer channel paired with one Nexus chat channel."""
+
+    label: str
+    fluxer_channel_id: str
+    nexus_channel: int
+    chat_id: int | None = None
 
 
 class Relay:
     NEXUS_CHANNEL = 33
+    GUILD_CHANNEL = 15
+    GUILD_TYPE = 1
 
     def __init__(
         self,
         nexus: NexusBot,
         fluxer: FluxerAdapter,
         relay_character_name: str | None = None,
+        guild_channel_id: str | None = None,
     ) -> None:
         self.nexus = nexus
         self.fluxer = fluxer
         self.relay_character_name = relay_character_name
-        self.nexus_chat_id: int | None = None
+        self.nexus_link = Link("Nexus chat", fluxer.channel_id, self.NEXUS_CHANNEL)
+        self.guild_link = (
+            Link("guild chat", guild_channel_id, self.GUILD_CHANNEL) if guild_channel_id else None
+        )
+        self.links = {self.nexus_link.fluxer_channel_id: self.nexus_link}
+        if self.guild_link is not None:
+            self.links[self.guild_link.fluxer_channel_id] = self.guild_link
         self._tasks: set[asyncio.Task[object]] = set()
 
-    async def handle_fluxer_message(self, author: str, author_id: str, content: str) -> None:
+    @property
+    def nexus_chat_id(self) -> int | None:
+        return self.nexus_link.chat_id
+
+    @nexus_chat_id.setter
+    def nexus_chat_id(self, value: int | None) -> None:
+        self.nexus_link.chat_id = value
+
+    async def handle_fluxer_message(
+        self, channel_id: str, author: str, author_id: str, content: str
+    ) -> None:
         content = content.strip()
         if not content:
             return
         if author_id == getattr(self.fluxer, "bot_user_id", None):
             return
+        link = self.links.get(channel_id)
+        if link is None:
+            return
 
-        if self.nexus_chat_id is None:
-            await self.fluxer.send_message("Nexus chat has not joined yet.")
+        if link.chat_id is None:
+            await self.fluxer.send_to(link.fluxer_channel_id, f"The relay has not joined {link.label} yet.")
             return
 
         await self.nexus.say(
             f"[Fluxer] {author}: {content}",
-            channel=self.NEXUS_CHANNEL,
-            chat_id=self.nexus_chat_id,
+            channel=link.nexus_channel,
+            chat_id=link.chat_id,
         )
 
+    async def _link_guild(self, guild_id: int, name: str, announce: bool) -> None:
+        if self.guild_link is None or self.guild_link.chat_id == guild_id:
+            return
+        self.guild_link.chat_id = guild_id
+        print(f"Linked guild chat: {name}.", flush=True)
+        if announce:
+            await self.fluxer.send_to(
+                self.guild_link.fluxer_channel_id, f"WildFluxer linked to guild chat: {name}."
+            )
+
+    def _link_for(self, channel: int) -> Link | None:
+        if channel == self.NEXUS_CHANNEL:
+            return self.nexus_link
+        if channel == self.GUILD_CHANNEL:
+            return self.guild_link
+        return None
+
     async def watch_nexus(self) -> None:
-        joined = getattr(self.nexus.world, "chat_channels", {}).get(self.NEXUS_CHANNEL)
+        world = self.nexus.world
+        joined = getattr(world, "chat_channels", {}).get(self.NEXUS_CHANNEL)
         if joined is not None:
             self.nexus_chat_id = joined.chat_id
             print(f"Joined Nexus channel: {joined.name}.", flush=True)
+        for guild in getattr(world, "guilds", {}).values():
+            if guild.guild_type == self.GUILD_TYPE:
+                await self._link_guild(guild.guild_id, guild.name, announce=False)
+
         async for event in self.nexus.events():
             if isinstance(event, ev.ChatJoined) and event.channel == self.NEXUS_CHANNEL:
                 self.nexus_chat_id = event.chat_id
-                await self.fluxer.send_message(
-                    f"WildFluxer linked to Nexus chat: {event.name}."
+                await self.fluxer.send_to(
+                    self.nexus_link.fluxer_channel_id,
+                    f"WildFluxer linked to Nexus chat: {event.name}.",
                 )
+                continue
+
+            if isinstance(event, ev.GuildJoined):
+                if event.guild_type == self.GUILD_TYPE:
+                    await self._link_guild(event.guild_id, event.name, announce=True)
+                continue
+
+            if isinstance(event, ev.GuildLeft):
+                if self.guild_link is not None and self.guild_link.chat_id == event.guild_id:
+                    self.guild_link.chat_id = None
+                    print("Left the linked guild; guild chat unlinked.", flush=True)
                 continue
 
             if not isinstance(event, ev.ChatReceived):
                 continue
 
             message = event.message
-            if message.channel != self.NEXUS_CHANNEL:
+            link = self._link_for(message.channel)
+            if link is None:
                 continue
-            if message.chat_id != self.nexus_chat_id:
+            if link is self.guild_link and link.chat_id is None:
+                # The guild roster was not decoded: a guild's chat id is its guild id.
+                await self._link_guild(message.chat_id, "guild", announce=False)
+            if message.chat_id != link.chat_id:
                 continue
             if message.from_name == self.relay_character_name:
                 continue
@@ -91,8 +164,7 @@ class Relay:
                 continue
 
             name = message.from_name or "Unknown"
-            await self.fluxer.send_message(f"**{name}:** {message.text}")
-
+            await self.fluxer.send_to(link.fluxer_channel_id, f"**{name}:** {message.text}")
     async def run(self) -> None:
         watcher = asyncio.create_task(self.watch_nexus())
         consumer = asyncio.create_task(

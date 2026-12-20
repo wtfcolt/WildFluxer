@@ -13,6 +13,7 @@ class FluxerAdapter:
     def __init__(self, token: str, channel_id: str, api_base: str, gateway_url: str) -> None:
         self.token = token
         self.channel_id = channel_id
+        self.relay_channel_ids = {channel_id}
         self.api_base = api_base.rstrip("/")
         self.gateway_url = gateway_url
         self.onboarding = None
@@ -52,7 +53,7 @@ class FluxerAdapter:
 
     async def consume(
         self,
-        handler: Callable[[str, str, str], Awaitable[None]],
+        handler: Callable[[str, str, str, str], Awaitable[None]],
     ) -> None:
         while True:
             try:
@@ -65,7 +66,7 @@ class FluxerAdapter:
 
     async def _consume_once(
         self,
-        handler: Callable[[str, str, str], Awaitable[None]],
+        handler: Callable[[str, str, str, str], Awaitable[None]],
     ) -> None:
         if self.onboarding is not None:
             await self.find_guild()
@@ -118,7 +119,7 @@ class FluxerAdapter:
     async def _handle_message(
         self,
         data: dict[str, object],
-        handler: Callable[[str, str, str], Awaitable[None]],
+        handler: Callable[[str, str, str, str], Awaitable[None]],
     ) -> None:
         author = data.get("author") or {}
         if not isinstance(author, dict):
@@ -128,13 +129,13 @@ class FluxerAdapter:
             return
         channel_id = str(data.get("channel_id") or "")
         if self.onboarding is not None:
-            in_community = channel_id == self.channel_id or (
+            in_community = channel_id in self.relay_channel_ids or (
                 self.guild_id is not None and str(data.get("guild_id") or "") == self.guild_id
             )
             if await self.onboarding.handle(data, in_community=in_community):
                 return
-        if channel_id != self.channel_id:
+        if channel_id not in self.relay_channel_ids:
             return
         name = str(author.get("global_name") or author.get("username") or "Unknown")
         content = str(data.get("content") or "")
-        await handler(name, author_id, content)
+        await handler(channel_id, name, author_id, content)
