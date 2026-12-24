@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -145,12 +146,36 @@ class OnboardingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.backend.unstuck, [])
         email = await self.register("alice")
         self.assertEqual(await self.ask("alice", "!stuck"), ("dm-alice", "Alice Ace is being moved to Thayd."))
+        self.clear_stuck_cooldown()
         self.backend.stuck_result = "saved|Illium|Alt"
         self.assertIn("Illium at the next login", (await self.ask("alice", "!STUCK Alt"))[1])
+        self.clear_stuck_cooldown()
         self.backend.stuck_result = "combat"
         self.assertIn("in combat", (await self.ask("alice", "!stuck"))[1])
         self.assertEqual(self.backend.unstuck, [(email, ""), (email, "Alt"), (email, "")])
         self.assertEqual(self.relayed, [])
+
+    def clear_stuck_cooldown(self):
+        with sqlite3.connect(self.path) as db:
+            db.execute("DELETE FROM stuck_moves")
+
+    async def test_stuck_has_a_one_hour_cooldown_that_survives_a_restart(self):
+        await self.register("alice")
+        await self.register("bob")
+        self.backend.stuck_result = "combat"
+        await self.ask("alice", "!stuck")
+        self.backend.stuck_result = "moved|Thayd|Alice Ace"
+        self.assertIn("being moved", (await self.ask("alice", "!stuck"))[1])  # a refusal doesn't count
+
+        self.onboarding = Onboarding(self.fluxer, self.backend, "game.example.com", "http://localhost", self.path)
+        self.fluxer.onboarding = self.onboarding
+        self.assertIn("in 60 minutes", (await self.ask("alice", "!stuck Alt"))[1])
+        self.assertIn("being moved", (await self.ask("bob", "!stuck"))[1])
+        self.assertEqual(len(self.backend.unstuck), 3)
+
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE stuck_moves SET timestamp = timestamp - 3601")
+        self.assertIn("being moved", (await self.ask("alice", "!stuck"))[1])
 
     async def test_account_requests_are_spaced_out(self):
         await self.register("alice")

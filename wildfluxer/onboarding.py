@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import secrets
 import sqlite3
 import time
@@ -14,6 +15,8 @@ from .accounts import PREORDER_ITEMS, AccountBackend
 COMMANDS = {"!register", "!password", "!preorder", "!stuck", "!status", "!online", "!play", "!help"}
 #: Seconds between one user's !preorder and !stuck requests (each starts a server RPC).
 REQUEST_INTERVAL = 15
+#: Seconds before a user can move a character with !stuck again.
+STUCK_COOLDOWN = 60 * 60
 STUCK_REFUSALS = {
     "missing": "Your account setup was incomplete. Start with `!register` in the community.",
     "no_character": "I couldn't find that character on your linked account.",
@@ -41,6 +44,7 @@ class Onboarding:
             db.execute("CREATE TABLE IF NOT EXISTS attempts (user_id TEXT, timestamp REAL)")
             db.execute("CREATE TABLE IF NOT EXISTS accounts (user_id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS preorders (user_id TEXT PRIMARY KEY, timestamp REAL)")
+            db.execute("CREATE TABLE IF NOT EXISTS stuck_moves (user_id TEXT PRIMARY KEY, timestamp REAL)")
         state_path.chmod(0o600)
 
     def reserve_attempt(self, user_id: str) -> bool:
@@ -145,7 +149,7 @@ class Onboarding:
         elif command == "!preorder":
             reply = await self.preorder(user_id, email)
         else:
-            reply = await self.stuck(email, argument)
+            reply = await self.stuck(user_id, email, argument)
         await self.fluxer.send_to(dm_channel, reply)
 
     async def preorder(self, user_id: str, email: str) -> str:
@@ -169,13 +173,22 @@ class Onboarding:
             return STUCK_REFUSALS["missing"]
         return "I couldn't add the pre-order items. Please try again later."
 
-    async def stuck(self, email: str, character: str) -> str:
+    async def stuck(self, user_id: str, email: str, character: str) -> str:
+        with sqlite3.connect(self.state_path) as db:
+            row = db.execute("SELECT timestamp FROM stuck_moves WHERE user_id = ?", (user_id,)).fetchone()
+        left = row[0] + STUCK_COOLDOWN - time.time() if row else 0
+        if left > 0:
+            minutes = math.ceil(left / 60)
+            return f"You can use `!stuck` once an hour. Try again in {minutes} minute{'' if minutes == 1 else 's'}."
         try:
             result = await self.backend.unstick(email, character)
         except (OSError, TimeoutError):
             result = "failed"
         outcome, _, rest = result.partition("|")
         city, _, name = rest.partition("|")
+        if outcome in ("moved", "saved"):
+            with sqlite3.connect(self.state_path) as db:
+                db.execute("INSERT OR REPLACE INTO stuck_moves VALUES (?, ?)", (user_id, time.time()))
         if outcome == "moved":
             return f"{name} is being moved to {city}."
         if outcome == "saved":

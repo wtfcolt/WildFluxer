@@ -70,8 +70,9 @@ Docker access.
 - `!stuck` moves a character on the user's linked account to its capital's transmat
   terminal: Illium for Dominion, Thayd for Exiles. It picks the character in game, or the
   last one played when none is; `!stuck <character name>` picks another. It is refused while
-  dead, in combat or in a battleground, and shares the 5-minute cooldown of the game's
-  own `/c stuck`.
+  dead, in combat or in a battleground. Each user can move a character once an hour;
+  refused requests don't count. A move also starts the 5-minute cooldown of the game's
+  own `/c stuck`, and `!stuck` waits for that cooldown too.
 - `!status`, `!online`, `!play`, and `!help` provide server and connection information.
 
 Set `FLUXER_COMMAND_CHANNEL_ID` to restrict commands to one channel. Leave it
