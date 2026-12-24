@@ -25,6 +25,18 @@ class FakeBackend:
     def __init__(self):
         self.requests = []
         self.accounts = {}
+        self.preorder_results = ["granted"]
+        self.preorders = []
+        self.stuck_result = "moved|Thayd|Alice Ace"
+        self.unstuck = []
+
+    async def grant_preorder(self, email):
+        self.preorders.append(email)
+        return self.preorder_results.pop(0)
+
+    async def unstick(self, email, character=""):
+        self.unstuck.append((email, character))
+        return self.stuck_result
 
     async def request(self, action, email, password):
         self.requests.append((action, email, password))
@@ -107,3 +119,42 @@ class OnboardingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.fluxer.opened, ["alice"])
         await self.dispatch(message("alice", "dm-alice", "confirm"))
         self.assertEqual(self.backend.requests[0][0], "create")
+
+    async def register(self, user):
+        await self.dispatch(message(user, "relay", "!register", guild="community"))
+        await self.dispatch(message(user, f"dm-{user}", "confirm"))
+        return self.backend.requests[-1][1]
+
+    async def ask(self, user, text):
+        self.onboarding.last_request.clear()
+        await self.dispatch(message(user, "relay", text, guild="community"))
+        return self.fluxer.messages[-1]
+
+    async def test_preorder_is_granted_once_and_failures_can_be_retried(self):
+        email = await self.register("alice")
+        self.backend.preorder_results = ["failed", "granted"]
+        self.assertIn("try again", (await self.ask("alice", "!preorder"))[1])
+        channel, reply = await self.ask("alice", "!preorder")
+        self.assertEqual(channel, "dm-alice")
+        self.assertIn("Chosen of the Progenitors", reply)
+        self.assertIn("already", (await self.ask("alice", "!preorder"))[1])
+        self.assertEqual(self.backend.preorders, [email, email])
+
+    async def test_stuck_moves_only_the_requesters_account(self):
+        self.assertIn("!register", (await self.ask("bob", "!stuck Alice Ace"))[1])
+        self.assertEqual(self.backend.unstuck, [])
+        email = await self.register("alice")
+        self.assertEqual(await self.ask("alice", "!stuck"), ("dm-alice", "Alice Ace is being moved to Thayd."))
+        self.backend.stuck_result = "saved|Illium|Alt"
+        self.assertIn("Illium at the next login", (await self.ask("alice", "!STUCK Alt"))[1])
+        self.backend.stuck_result = "combat"
+        self.assertIn("in combat", (await self.ask("alice", "!stuck"))[1])
+        self.assertEqual(self.backend.unstuck, [(email, ""), (email, "Alt"), (email, "")])
+        self.assertEqual(self.relayed, [])
+
+    async def test_account_requests_are_spaced_out(self):
+        await self.register("alice")
+        await self.ask("alice", "!stuck")
+        await self.dispatch(message("alice", "relay", "!stuck", guild="community"))
+        self.assertIn("wait", self.fluxer.messages[-1][1])
+        self.assertEqual(len(self.backend.unstuck), 1)

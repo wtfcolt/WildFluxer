@@ -9,9 +9,22 @@ from pathlib import Path
 
 import aiohttp
 
-from .accounts import AccountBackend
+from .accounts import PREORDER_ITEMS, AccountBackend
 
-COMMANDS = {"!register", "!password", "!status", "!online", "!play", "!help"}
+COMMANDS = {"!register", "!password", "!preorder", "!stuck", "!status", "!online", "!play", "!help"}
+#: Seconds between one user's !preorder and !stuck requests (each starts a server RPC).
+REQUEST_INTERVAL = 15
+STUCK_REFUSALS = {
+    "missing": "Your account setup was incomplete. Start with `!register` in the community.",
+    "no_character": "I couldn't find that character on your linked account.",
+    "cooldown": "That character was moved in the last few minutes. Try again shortly.",
+    "dead": "That character is dead. Resurrect first, then try `!stuck` again.",
+    "combat": "That character is in combat. Try `!stuck` again after the fight.",
+    "pvp": "`!stuck` doesn't work in a battleground.",
+    "on_taxi": "That character is on a taxi. Try again after landing.",
+    "pending": "That character is already being teleported.",
+    "not_in_world": "That character is still loading. Try again in a moment.",
+}
 
 
 class Onboarding:
@@ -23,9 +36,11 @@ class Onboarding:
         self.state_path = state_path
         self.command_channel_id = command_channel_id
         self.pending: dict[str, tuple[str, str, float]] = {}
+        self.last_request: dict[str, float] = {}
         with sqlite3.connect(state_path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS attempts (user_id TEXT, timestamp REAL)")
             db.execute("CREATE TABLE IF NOT EXISTS accounts (user_id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS preorders (user_id TEXT PRIMARY KEY, timestamp REAL)")
         state_path.chmod(0o600)
 
     def reserve_attempt(self, user_id: str) -> bool:
@@ -102,13 +117,70 @@ class Onboarding:
                 self.pending.pop(user_id, None)
                 await self.fluxer.send_to(channel_id, "I couldn't open a private conversation. Enable DMs and try again.")
             return True
-        if command in ("!status", "!online"):
+        if command in ("!preorder", "!stuck"):
+            await self.account_request(user_id, channel_id, command, content[len(command):].strip())
+        elif command in ("!status", "!online"):
             await self.status(channel_id, command)
         elif command == "!play":
             await self.fluxer.send_to(channel_id, self.play_instructions())
         else:
-            await self.fluxer.send_to(channel_id, "`!register` create an account · `!password` reset password · `!status` server status · `!online` player count · `!play` connection instructions")
+            await self.fluxer.send_to(channel_id, "`!register` create an account · `!password` reset password · `!preorder` claim the pre-order items · `!stuck` move your character to its capital city · `!status` server status · `!online` player count · `!play` connection instructions")
         return True
+
+    async def account_request(self, user_id: str, channel_id: str, command: str, argument: str) -> None:
+        """Run !preorder or !stuck for the user's own linked account; the answer goes to their DM."""
+        now = time.monotonic()
+        if now - self.last_request.get(user_id, float("-inf")) < REQUEST_INTERVAL:
+            await self.fluxer.send_to(channel_id, "Please wait a few seconds between requests.")
+            return
+        self.last_request[user_id] = now
+        try:
+            dm_channel = await self.fluxer.open_dm(user_id)
+        except (RuntimeError, aiohttp.ClientError, TimeoutError):
+            await self.fluxer.send_to(channel_id, "I couldn't open a private conversation. Enable DMs and try again.")
+            return
+        email = self.account_email(user_id, create=False)
+        if email is None:
+            reply = "You don't have a linked account yet. Start with `!register` in the community."
+        elif command == "!preorder":
+            reply = await self.preorder(user_id, email)
+        else:
+            reply = await self.stuck(email, argument)
+        await self.fluxer.send_to(dm_channel, reply)
+
+    async def preorder(self, user_id: str, email: str) -> str:
+        already = "Your account already received the pre-order items. Look in your account inventory in game."
+        with sqlite3.connect(self.state_path) as db:
+            if db.execute("SELECT 1 FROM preorders WHERE user_id = ?", (user_id,)).fetchone():
+                return already
+        try:
+            result = await self.backend.grant_preorder(email)
+        except (OSError, TimeoutError):
+            result = "failed"
+        if result in ("granted", "already"):
+            with sqlite3.connect(self.state_path) as db:
+                db.execute("INSERT OR IGNORE INTO preorders VALUES (?, ?)", (user_id, time.time()))
+        if result == "granted":
+            items = "\n".join(f"- {name}" for name in PREORDER_ITEMS.values())
+            return f"The pre-order items are in your account inventory. Claim them in game on the character you want:\n{items}"
+        if result == "already":
+            return already
+        if result == "missing":
+            return STUCK_REFUSALS["missing"]
+        return "I couldn't add the pre-order items. Please try again later."
+
+    async def stuck(self, email: str, character: str) -> str:
+        try:
+            result = await self.backend.unstick(email, character)
+        except (OSError, TimeoutError):
+            result = "failed"
+        outcome, _, rest = result.partition("|")
+        city, _, name = rest.partition("|")
+        if outcome == "moved":
+            return f"{name} is being moved to {city}."
+        if outcome == "saved":
+            return f"{name} is offline and will be in {city} at the next login."
+        return STUCK_REFUSALS.get(outcome, "I couldn't move your character. Please try again later.")
 
     def play_instructions(self) -> str:
         host = f"Configure the WildStar client to connect to `{self.game_host}`. " if self.game_host else "Ask the server administrator for the game server address. "

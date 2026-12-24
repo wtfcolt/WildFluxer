@@ -63,11 +63,20 @@ Docker access.
 
 - `!register` opens a DM, where the user can confirm creation of a game account.
 - `!password` opens a DM to confirm password recovery for that user's linked account.
+- `!preorder` adds the pre-order rewards to the user's linked account, once per account:
+  the rocket house deed, the Bag of Awesomeness, the gold-plated Gambler's Ruin decor
+  and the Chosen of the Progenitors title. They arrive in the in-game account inventory.
+  Deluxe Edition items are not included.
+- `!stuck` moves a character on the user's linked account to its capital's transmat
+  terminal: Illium for Dominion, Thayd for Exiles. It picks the character in game, or the
+  last one played when none is; `!stuck <character name>` picks another. It is refused while
+  dead, in combat or in a battleground, and shares the 5-minute cooldown of the game's
+  own `/c stuck`.
 - `!status`, `!online`, `!play`, and `!help` provide server and connection information.
 
 Set `FLUXER_COMMAND_CHANNEL_ID` to restrict commands to one channel. Leave it
 empty to allow commands throughout the relay's community. Registration and
-password confirmations continue privately in DMs.
+password confirmations continue privately in DMs, and `!preorder` and `!stuck` answer there.
 
 Accounts use generated login aliases with an invalid email domain and random
 passwords sent in private DMs. Recovery is tied to the user's Fluxer identity.
