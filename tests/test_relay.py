@@ -150,6 +150,33 @@ class RelayTest(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_rejected_message_does_not_stop_the_relay(self) -> None:
+        async def run() -> None:
+            nexus = FakeNexus()
+            fluxer = FakeFluxer()
+            send = fluxer.send_to
+            failures = [RuntimeError("Fluxer send failed (429)"), TimeoutError()]
+
+            async def flaky(channel_id: str, content: str) -> None:
+                if failures:
+                    raise failures.pop(0)
+                await send(channel_id, content)
+
+            fluxer.send_to = flaky
+            nexus.world.chat_channels[33] = ev.ChatJoined(33, 987, "Nexus")
+            running = asyncio.create_task(Relay(nexus, fluxer).run())
+            try:
+                for text in ("one", "two", "three"):
+                    await nexus.event_queue.put(ev.ChatReceived(chat(33, 987, "Bob", text)))
+                await asyncio.sleep(0.01)
+                self.assertFalse(running.done())
+                self.assertEqual(fluxer.messages, ["**Bob:** three"])
+            finally:
+                running.cancel()
+                await asyncio.gather(running, return_exceptions=True)
+
+        asyncio.run(run())
+
     def test_leaving_the_guild_unlinks_guild_chat(self) -> None:
         async def run() -> None:
             nexus = FakeNexus()

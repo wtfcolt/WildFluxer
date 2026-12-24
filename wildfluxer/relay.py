@@ -5,6 +5,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+import aiohttp
+
 from ._botkit import events as ev
 
 
@@ -99,13 +101,20 @@ class Relay:
             chat_id=link.chat_id,
         )
 
+    async def _post(self, channel_id: str, content: str) -> None:
+        """Send to Fluxer; a message it rejects is logged and dropped, so the relay keeps running."""
+        try:
+            await self.fluxer.send_to(channel_id, content)
+        except (RuntimeError, aiohttp.ClientError, TimeoutError, OSError) as exc:
+            print(f"Fluxer message dropped: {exc!r}", flush=True)
+
     async def _link_guild(self, guild_id: int, name: str, announce: bool) -> None:
         if self.guild_link is None or self.guild_link.chat_id == guild_id:
             return
         self.guild_link.chat_id = guild_id
         print(f"Linked guild chat: {name}.", flush=True)
         if announce:
-            await self.fluxer.send_to(
+            await self._post(
                 self.guild_link.fluxer_channel_id, f"WildFluxer linked to guild chat: {name}."
             )
 
@@ -129,7 +138,7 @@ class Relay:
         async for event in self.nexus.events():
             if isinstance(event, ev.ChatJoined) and event.channel == self.NEXUS_CHANNEL:
                 self.nexus_chat_id = event.chat_id
-                await self.fluxer.send_to(
+                await self._post(
                     self.nexus_link.fluxer_channel_id,
                     f"WildFluxer linked to Nexus chat: {event.name}.",
                 )
@@ -164,7 +173,7 @@ class Relay:
                 continue
 
             name = message.from_name or "Unknown"
-            await self.fluxer.send_to(link.fluxer_channel_id, f"**{name}:** {message.text}")
+            await self._post(link.fluxer_channel_id, f"**{name}:** {message.text}")
     async def run(self) -> None:
         watcher = asyncio.create_task(self.watch_nexus())
         consumer = asyncio.create_task(

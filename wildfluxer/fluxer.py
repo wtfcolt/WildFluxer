@@ -7,6 +7,20 @@ from collections.abc import Awaitable, Callable
 import aiohttp
 
 
+SEND_TIMEOUT = aiohttp.ClientTimeout(total=15)
+SEND_ATTEMPTS = 3
+#: The longest rate-limit wait to sit out, in seconds; a longer one drops the message.
+MAX_RETRY_WAIT = 10.0
+
+
+def retry_after(headers) -> float:
+    """Seconds a rate-limited response asks to wait (1 when it doesn't say)."""
+    try:
+        return max(float(headers.get("Retry-After", 1)), 0.0)
+    except ValueError:
+        return 1.0
+
+
 class FluxerAdapter:
     bot_user_id: str | None = None
 
@@ -31,10 +45,16 @@ class FluxerAdapter:
 
     async def send_to(self, channel_id: str, content: str) -> None:
         url = f"{self.api_base}/channels/{channel_id}/messages"
-        async with aiohttp.ClientSession(headers=self.headers) as session:
-            async with session.post(url, json={"content": content[:2000], "allowed_mentions": {"parse": []}}) as response:
-                if response.status >= 400:
-                    raise RuntimeError(f"Fluxer send failed ({response.status})")
+        body = {"content": content[:2000], "allowed_mentions": {"parse": []}}
+        async with aiohttp.ClientSession(headers=self.headers, timeout=SEND_TIMEOUT) as session:
+            for attempt in range(1, SEND_ATTEMPTS + 1):
+                async with session.post(url, json=body) as response:
+                    if response.status < 400:
+                        return
+                    wait = retry_after(response.headers)
+                    if response.status != 429 or attempt == SEND_ATTEMPTS or wait > MAX_RETRY_WAIT:
+                        raise RuntimeError(f"Fluxer send failed ({response.status})")
+                await asyncio.sleep(wait)
 
     async def open_dm(self, user_id: str) -> str:
         async with aiohttp.ClientSession(headers=self.headers) as session:
@@ -105,7 +125,10 @@ class FluxerAdapter:
                             self.bot_user_id = str(user.get("id") or "")
                             print("Fluxer gateway ready.", flush=True)
                         elif event_type in ("MESSAGE_CREATE", "message_create"):
-                            await self._handle_message(data, handler)
+                            try:
+                                await self._handle_message(data, handler)
+                            except Exception as exc:  # one bad message must not drop the gateway
+                                print(f"Fluxer message not handled: {exc!r}", flush=True)
                     elif op == 11:
                         pass
 
